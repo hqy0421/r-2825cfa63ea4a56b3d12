@@ -1,5 +1,11 @@
-import {projectUnit, projectionInventory} from "../audit/projection.mjs";
-import {composeBlocks} from "./compose.mjs";
+import {
+  projectUnit,
+  projectBlankUnit,
+  tolerantSectionProjection,
+  projectionInventory
+} from "../audit/projection.mjs";
+import {blankEligibility} from "../audit/blanking.mjs";
+import {composeBlocks, breakLines} from "./compose.mjs";
 import {paginate, checkPagination, locateInLayout} from "./paginate.mjs";
 
 function freezePlate(value) {
@@ -10,8 +16,30 @@ function freezePlate(value) {
   return value;
 }
 
-export function preparePlate(inspection, revision, unit) {
-  const projection = projectUnit(inspection, unit);
+function measureReservedLines(inspection, unit, paraId) {
+  const tolerant = tolerantSectionProjection(inspection, unit);
+  const blocks = composeBlocks(tolerant);
+  const block = blocks.find(item => item.source === paraId);
+  if (!block) return 1;
+  return Math.max(1, breakLines(block, inspection.contract.layout.columns).length);
+}
+
+export function preparePlate(inspection, revision, unit, registry = null) {
+  const marker = registry?.marker(unit) ?? null;
+  const localBlocked = inspection.localIssues(unit).length > 0;
+  let projection;
+  let mode = "full";
+  let blanks = [];
+  if (marker && localBlocked) {
+    const eligibility = blankEligibility(inspection, registry, unit);
+    if (!eligibility.allowed) throw new Error(eligibility.detail);
+    const reservedLines = measureReservedLines(inspection, unit, marker);
+    projection = projectBlankUnit(inspection, unit, marker, reservedLines);
+    mode = "blank";
+    blanks = [{source: marker, reservedLines}];
+  } else {
+    projection = projectUnit(inspection, unit);
+  }
   const blocks = composeBlocks(projection);
   const layout = paginate(blocks, inspection.contract.layout);
   checkPagination(layout, blocks);
@@ -20,6 +48,8 @@ export function preparePlate(inspection, revision, unit) {
     edition: inspection.contract.name,
     revision,
     unit,
+    mode,
+    blanks,
     title: inspection.index.unitLabel(unit),
     projection,
     inventory: projectionInventory(projection),
@@ -27,7 +57,7 @@ export function preparePlate(inspection, revision, unit) {
   });
 }
 
-export function releaseDecision(inspection, revision, plate) {
+export function releaseDecision(inspection, revision, plate, registry = null) {
   if (!plate) return {allowed: false, code: "absent", detail: "先制作本节校样"};
   if (plate.document !== inspection.document.key) {
     return {allowed: false, code: "document", detail: "校样属于另一稿"};
@@ -35,7 +65,16 @@ export function releaseDecision(inspection, revision, plate) {
   if (!inspection.index.units().includes(plate.unit)) {
     return {allowed: false, code: "removed", detail: "底稿中已没有该节"};
   }
-  if (!inspection.canUse(plate.unit)) {
+  const marker = registry?.marker(plate.unit) ?? null;
+  if (plate.mode === "blank") {
+    const eligibility = blankEligibility(inspection, registry, plate.unit);
+    if (!eligibility.allowed) {
+      return {allowed: false, code: eligibility.code, detail: eligibility.detail};
+    }
+    if (eligibility.para !== plate.blanks[0]?.source) {
+      return {allowed: false, code: "waiver", detail: "留白标记已更换，请重新取样"};
+    }
+  } else if (!inspection.canUse(plate.unit)) {
     return {allowed: false, code: "isolated", detail: "当前底稿有待校理由"};
   }
   if (plate.edition !== inspection.contract.name) {
@@ -47,7 +86,11 @@ export function releaseDecision(inspection, revision, plate) {
   if (!plate.layout.fits) {
     return {allowed: false, code: "capacity", detail: "校样超过本版页额"};
   }
-  return {allowed: true, code: "ready", detail: "可交印"};
+  return {
+    allowed: true,
+    code: plate.mode === "blank" ? "blank-ready" : "ready",
+    detail: plate.mode === "blank" ? "留白校样可交印" : "可交印"
+  };
 }
 
 export function inspectPlateNode(plate, id) {

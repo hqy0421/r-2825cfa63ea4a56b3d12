@@ -9,7 +9,7 @@ function decodeRecord(text) {
   } catch {
     throw new Error("浏览器保存的记录不是完整 JSON");
   }
-  if (!item || item.version !== 1 || !Number.isSafeInteger(item.sequence) ||
+  if (!item || !Number.isSafeInteger(item.sequence) ||
       item.sequence < 1 || typeof item.body !== "object") {
     throw new Error("浏览器记录缺少序号或底稿");
   }

@@ -5,6 +5,7 @@ import {compareContracts, compareInspections} from "../contract/compare.mjs";
 import {Inspection} from "../audit/inspect.mjs";
 import {ReturnQueue} from "../review/queue.mjs";
 import {simulateEdit, planCorrection} from "../review/amend.mjs";
+import {BlankingRegistry, blankEligibility} from "../audit/blanking.mjs";
 import {preparePlate, releaseDecision, comparePlates} from "../press/plate.mjs";
 import {PressRegister} from "../press/register.mjs";
 
@@ -13,6 +14,7 @@ export class Workspace {
   #revision = 1;
   #register = new PressRegister();
   #plates = new Map();
+  #blanking = new BlankingRegistry();
   #history = [];
   #journal = [];
   #origin;
@@ -47,6 +49,20 @@ export class Workspace {
     return new ReturnQueue(this.#inspection);
   }
 
+  get blanking() {
+    return this.#blanking;
+  }
+
+  blankStatus(unit) {
+    const para = this.#blanking.marker(unit);
+    if (!para) return {marked: false, para: null, eligibility: null};
+    return {
+      marked: true,
+      para,
+      eligibility: blankEligibility(this.#inspection, this.#blanking, unit)
+    };
+  }
+
   compareEdition(name) {
     const target = getContract(name);
     const next = new Inspection(this.document, target);
@@ -62,7 +78,7 @@ export class Workspace {
   }
 
   decision(unit) {
-    return releaseDecision(this.#inspection, this.#revision, this.proof(unit));
+    return releaseDecision(this.#inspection, this.#revision, this.proof(unit), this.#blanking);
   }
 
   inspectRevision() {
@@ -112,7 +128,7 @@ export class Workspace {
         return this.#advance(new Inspection(this.document, contract), event, []);
       }
       case "proof": {
-        const next = preparePlate(this.#inspection, this.#revision, event.unit);
+        const next = preparePlate(this.#inspection, this.#revision, event.unit, this.#blanking);
         const previous = this.proof(event.unit);
         const comparison = previous ? comparePlates(previous, next) : null;
         this.#plates.set(event.unit, next);
@@ -120,7 +136,14 @@ export class Workspace {
       }
       case "deliver": {
         const plate = this.proof(event.unit);
-        return this.#register.deliver(this.#inspection, this.#revision, plate);
+        return this.#register.deliver(this.#inspection, this.#revision, plate, this.#blanking);
+      }
+      case "mark-blank": {
+        const marker = this.#blanking.mark(this.#inspection, event.unit, event.para);
+        return {marker};
+      }
+      case "clear-blank": {
+        return {marker: this.#blanking.clear(event.unit)};
       }
       default:
         throw new Error("未知的工作台作业 " + event.type);
@@ -129,8 +152,12 @@ export class Workspace {
 
   execute(event) {
     const clean = structuredClone(event);
-    if (clean.revision !== this.#revision) {
+    const markerEvent = clean.type === "mark-blank" || clean.type === "clear-blank";
+    if (clean.revision !== this.#revision && !markerEvent) {
       throw new Error("底稿版次已经变化，请按当前版次重新校对");
+    }
+    if (markerEvent && clean.revision !== undefined && clean.revision !== this.#revision) {
+      throw new Error("底稿版次已经变化，请按当前版次重新标记");
     }
     const result = this.#perform(clean);
     this.#journal.push(clean);
@@ -138,22 +165,30 @@ export class Workspace {
   }
 
   quick(type, args = {}) {
-    return this.execute({...args, type, revision: this.#revision});
+    const needsRevision = type !== "mark-blank" && type !== "clear-blank";
+    return this.execute({...args, type, ...(needsRevision ? {revision: this.#revision} : {})});
   }
 
   snapshot() {
     return {
-      format: "markup-desk/1",
+      format: "markup-desk/2",
       origin: this.#origin,
+      blankMarkers: this.#blanking.snapshot(),
       events: structuredClone(this.#journal)
     };
   }
 
   static restore(snapshot) {
-    if (snapshot?.format !== "markup-desk/1" || !Array.isArray(snapshot.events)) {
+    if (!snapshot?.format || !Array.isArray(snapshot.events)) {
       throw new Error("工作台记录格式不符");
     }
+    if (!["markup-desk/1", "markup-desk/2"].includes(snapshot.format)) {
+      throw new Error("工作台记录版本不支持");
+    }
     const desk = new Workspace(snapshot.origin.document, snapshot.origin.edition);
+    if (snapshot.format === "markup-desk/2") {
+      desk.#blanking = BlankingRegistry.restore(snapshot.blankMarkers);
+    }
     for (const [index, event] of snapshot.events.entries()) {
       try {
         desk.execute(event);

@@ -4,8 +4,8 @@ export class PressRegister {
   #records = [];
   #keys = new Map();
 
-  deliver(inspection, revision, plate) {
-    const decision = releaseDecision(inspection, revision, plate);
+  deliver(inspection, revision, plate, registry = null) {
+    const decision = releaseDecision(inspection, revision, plate, registry);
     if (!decision.allowed) throw new Error(decision.detail);
     const key = JSON.stringify([plate.document, plate.unit, plate.edition, plate.revision]);
     const existing = this.#keys.get(key);
@@ -17,6 +17,8 @@ export class PressRegister {
       revision: plate.revision,
       unit: plate.unit,
       edition: plate.edition,
+      mode: plate.mode,
+      blanks: plate.blanks.map(item => ({...item})),
       title: plate.title,
       sheets: plate.layout.pages.length,
       lines: plate.layout.totalLines,

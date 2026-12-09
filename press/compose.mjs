@@ -15,6 +15,19 @@ function textBlock(node, context) {
   };
 }
 
+function blankBlock(node, context) {
+  return {
+    source: node.id,
+    role: "blank",
+    indent: context.indent,
+    prefix: "",
+    align: "start",
+    keepNext: false,
+    reservedLines: node.reservedLines,
+    runs: []
+  };
+}
+
 export function composeBlocks(projection) {
   const blocks = [];
   const listTrail = [];
@@ -22,6 +35,9 @@ export function composeBlocks(projection) {
     switch (node.kind) {
       case "section":
         for (const child of node.children) walk(child, context);
+        break;
+      case "blank":
+        blocks.push(blankBlock(node, context));
         break;
       case "heading":
       case "label":
@@ -100,6 +116,19 @@ function emitLine(lines, block, serial, prefix, chunks, used, columns, indent) {
 
 export function breakLines(block, columns) {
   const indent = Math.min(block.indent, columns - 4);
+  if (block.role === "blank") {
+    const count = Math.max(1, block.reservedLines);
+    return Array.from({length: count}, (_, serial) => ({
+      source: block.source,
+      role: block.role,
+      serial,
+      indent,
+      prefix: "",
+      chunks: [],
+      cells: indent,
+      text: " ".repeat(indent)
+    }));
+  }
   if (block.role === "divider") {
     const width = columns - indent;
     return [{

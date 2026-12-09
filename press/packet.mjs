@@ -50,6 +50,8 @@ export function deliveryPacket(receipt) {
       revision: receipt.revision,
       unit: receipt.unit
     },
+    mode: receipt.mode ?? "full",
+    blanks: (receipt.blanks ?? []).map(item => ({...item})),
     title: receipt.title,
     layout: {
       columns: plate.layout.columns,

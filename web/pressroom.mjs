@@ -2,7 +2,14 @@ import {element, titleBlock, field, select, button, toolbar, note, details, tabl
 import {comparePlates, inspectPlateNode} from "../press/plate.mjs";
 
 function renderLine(line) {
-  const row = element("div", "proof-line");
+  const row = element("div", line.role === "blank" ? "proof-line blank-line" : "proof-line");
+  if (line.role === "blank") {
+    if (line.serial === 0) {
+      const tag = element("span", "blank-tag", "留白版位 · " + line.source);
+      row.append(tag);
+    }
+    return row;
+  }
   if (!line.chunks.length) {
     row.textContent = line.text;
     return row;
@@ -103,19 +110,26 @@ export function pressView(context, dossier) {
     ["底稿版次", dossier.revision],
     ["版别", dossier.edition],
     ["章节核校", dossier.eligible ? "可取样" : "待校"],
+    ["留白标记", dossier.blank.marked ? dossier.blank.para : "无"],
     ["末次交印", dossier.lastReceipt ?? "尚未交印"]
   ]));
   const proof = button("制作校样", () => submit("proof", {unit: dossier.unit}, "校样已制成"), {
     id: "make-proof",
     kind: "primary",
-    disabled: !dossier.eligible
+    disabled: !dossier.eligible && !dossier.blankProofAllowed
   });
   const deliver = button("交印本节", () => submit("deliver", {unit: dossier.unit}, "已登记印次"), {
     id: "deliver",
     disabled: !dossier.decision.allowed
   });
   pane.append(toolbar(proof, deliver, status(dossier.decision.detail, dossier.decision.allowed)));
-  if (!dossier.eligible) {
+  if (dossier.blank.marked && !dossier.eligible) {
+    const info = dossier.blank.eligibility;
+    pane.append(note(info.allowed
+      ? "留白校样：仅 " + info.para + " 的本地拒收被保留为空白版位，原正文与属性不进入印张。"
+      : "留白不可取样：" + info.detail));
+  }
+  if (!dossier.eligible && !dossier.blankProofAllowed) {
     const list = element("ul");
     for (const issue of dossier.blockers) {
       const li = element("li");
@@ -127,6 +141,10 @@ export function pressView(context, dossier) {
     pane.append(details("隔离理由", list, true));
   }
   if (dossier.plate) {
+    if (dossier.plate.mode === "blank") {
+      pane.append(note("本校样含留白版位：" +
+        dossier.plate.blanks.map(item => item.source + "（占 " + item.reservedLines + " 行）").join("、")));
+    }
     pane.append(plateReader(dossier.plate));
     const old = workspace.register.entries({unit: dossier.unit}).at(-1);
     if (old && old.plate !== dossier.plate) {

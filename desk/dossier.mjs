@@ -10,6 +10,7 @@ export function unitDossier(workspace, unit) {
   const plate = workspace.proof(unit);
   const receipt = workspace.register.entries({unit}).at(-1);
   const eligible = inspection.canUse(unit);
+  const blank = workspace.blankStatus(unit);
   return {
     unit,
     label: index.unitLabel(unit),
@@ -17,6 +18,8 @@ export function unitDossier(workspace, unit) {
     revision: workspace.revision,
     blockers,
     eligible,
+    blank,
+    blankProofAllowed: Boolean(blank.eligibility?.allowed),
     inventory: eligible ? projectionInventory(projectUnit(inspection, unit)) : null,
     tree: index.branch(unit).map(row => ({
       id: row.node.id,
@@ -24,7 +27,8 @@ export function unitDossier(workspace, unit) {
       level: row.level - index.row(unit).level,
       preview: row.node.text ?? "",
       attributed: Object.entries(row.node.attrs),
-      issues: inspection.issuesAt(row.node.id)
+      issues: inspection.issuesAt(row.node.id),
+      blankMarked: blank.para === row.node.id
     })),
     plate,
     decision: workspace.decision(unit),
@@ -59,6 +63,9 @@ export function nodeDossier(workspace, id) {
         action
       }))
     })),
+    canMarkBlank: row.node.kind === "para" && Boolean(row.unit),
+    blankMarked: workspace.blanking.markerForNode(id)?.para === id,
+    blankMarker: workspace.blanking.markerForNode(id),
     proof: row.unit && workspace.proof(row.unit)
       ? inspectPlateNode(workspace.proof(row.unit), id)
       : null

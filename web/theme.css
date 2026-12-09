@@ -202,6 +202,17 @@ th { background: #f0f3ef; font-weight: 600; }
 .running { display: flex; justify-content: space-between; gap: 2rem; margin-bottom: .8rem; padding-bottom: .4rem; border-bottom: 1px solid #bfb9aa; }
 .running span { color: var(--muted); font-size: .8rem; }
 .proof-line { white-space: pre; min-height: 1.5em; font-family: Consolas, "Microsoft YaHei", monospace; }
+.blank-line {
+  border-bottom: 1px dashed #b9b2a2;
+  min-height: 1.7em;
+  position: relative;
+}
+.blank-tag {
+  color: var(--amber);
+  font-size: .78rem;
+  font-family: "Microsoft YaHei", sans-serif;
+  letter-spacing: .05em;
+}
 .ink-soft { color: #687c70; }
 .ink-accent { color: #655026; }
 .emphasis-strong { font-weight: 700; }

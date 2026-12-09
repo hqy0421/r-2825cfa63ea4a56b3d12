@@ -15,6 +15,7 @@ function treeView(context, dossier) {
     if (row.preview) choose.title = row.preview;
     li.append(choose);
     if (row.issues.length) li.append(status(String(row.issues.length), false));
+    if (row.blankMarked) li.append(status("留白", false));
     list.append(li);
   }
   return list;
@@ -60,6 +61,19 @@ export function nodeInspector(context, id) {
   if (data.proof) {
     const positions = data.proof.positions.map(pos => pos.page + " 页 " + pos.line + " 行");
     pane.append(note("上次校样位置 · " + (positions.join("、") || "容器未直接占行")));
+  }
+  if (data.canMarkBlank) {
+    const unit = data.unit;
+    const blankBox = element("div", "blank-controls");
+    if (data.blankMarked) {
+      blankBox.append(note("已标记为本节留白正文段；本地拒收时以留白版位入样，原文字与属性不入印张。"));
+      blankBox.append(button("取消留白标记", () =>
+        context.submit("clear-blank", {unit}, "留白标记已取消"), {kind: "secondary"}));
+    } else {
+      blankBox.append(button("标记允许留白", () =>
+        context.submit("mark-blank", {unit, para: id}, "已标记留白正文段"), {kind: "secondary"}));
+    }
+    pane.append(details("章节留白校样", blankBox, data.issues.length > 0));
   }
   pane.append(editNodeForm(context, id));
   return pane;
